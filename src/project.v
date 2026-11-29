@@ -4,7 +4,7 @@
 // H/V counters, visible-area detection, RGB outputs and sync all agree.
 `default_nettype none
 
-module tt_um_vga_sd_proto (
+module tt_um_vga_sd_proto_CleavantY (
     input  wire [7:0] ui_in,
     output wire [7:0] uo_out,
     input  wire [7:0] uio_in,
