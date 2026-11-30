@@ -59,7 +59,8 @@ async def vga_timing_and_pattern(dut):
         cycles = index - current_index
         if cycles:
             await ClockCycles(dut.clk, cycles)
-            await Timer(1, unit="ns")  # wait for registered updates
+            await FallingEdge(dut.clk)
+            await Timer(5, unit="ns")
         current_index = index
 
         actual = int(dut.uo_out.value)
