@@ -19,7 +19,8 @@ module spi_byte_engine #(
     output reg [7:0]  rx_data     // holds last received byte
 );
     localparam integer DIV_W = (DIV_HALF < 2) ? 1 : $clog2(DIV_HALF);
-    localparam [DIV_W-1:0] DIV_LAST = DIV_HALF - 1;
+    localparam integer DIV_LAST_INT = DIV_HALF - 1;
+    localparam [DIV_W-1:0] DIV_LAST = DIV_LAST_INT[DIV_W-1:0];
     reg [DIV_W-1:0] div_counter;
     reg [3:0] sampled_bits;
     reg [6:0] tx_shift;
