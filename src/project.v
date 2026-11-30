@@ -93,6 +93,12 @@ module tt_um_vga_sd_proto (
     // Temporary verification selector. Normal mode preserves TinyVGA pinout.
     assign uo_out = uio_in[7] ? spi_rx_data : vga_out;
 
-    wire _unused = &{ena, 1'b0};
+    wire _unused = &{
+        ena,
+        uio_in[6:5],
+        uio_in[3],
+        uio_in[1:0],
+        1'b0
+    };
 endmodule
 `default_nettype wire

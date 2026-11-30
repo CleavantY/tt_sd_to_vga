@@ -102,7 +102,7 @@ async def spi_byte_mode0_full_duplex(dut):
     dut.rst_n.value = 1
     # Allow the reset outputs to settle in RTL and gate-level simulation.
     await Timer(5, unit="ns")
-    assert int(dut.uio_oe.value) == 0x6B
+    assert int(dut.uio_oe.value) == 0x6B # 0110 1001
     assert (int(dut.uio_out.value) & 1) == 1, "CS must be high at idle"
 
     # uio_in[4] is a 1-cycle start pulse. Keep the first MISO bit stable.

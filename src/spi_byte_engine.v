@@ -19,16 +19,17 @@ module spi_byte_engine #(
     output reg [7:0]  rx_data     // holds last received byte
 );
     localparam integer DIV_W = (DIV_HALF < 2) ? 1 : $clog2(DIV_HALF);
+    localparam [DIV_W-1:0] DIV_LAST = DIV_HALF - 1;
     reg [DIV_W-1:0] div_counter;
     reg [3:0] sampled_bits;
-    reg [7:0] tx_shift;
+    reg [6:0] tx_shift;
     reg [7:0] rx_shift;
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             div_counter <= {DIV_W{1'b0}};
             sampled_bits <= 4'd0;
-            tx_shift    <= 8'd0;
+            tx_shift    <= 7'd0;
             rx_shift    <= 8'd0;
             rx_data     <= 8'd0;
             sck         <= 1'b0;
@@ -42,12 +43,12 @@ module spi_byte_engine #(
                 div_counter <= {DIV_W{1'b0}};
                 if (start) begin
                     busy         <= 1'b1;
-                    tx_shift     <= tx_data;
+                    tx_shift     <= tx_data[6:0];
                     rx_shift     <= 8'd0;
                     sampled_bits <= 4'd0;
                     mosi         <= tx_data[7]; // ready BEFORE first rising SCK
                 end
-            end else if (div_counter == DIV_HALF - 1) begin
+            end else if (div_counter == DIV_LAST) begin
                 div_counter <= {DIV_W{1'b0}};
                 if (!sck) begin
                     // SPI mode 0: sample MISO on SCK's rising edge.
@@ -63,7 +64,7 @@ module spi_byte_engine #(
                         rx_data <= rx_shift;
                     end else begin
                         mosi     <= tx_shift[6];
-                        tx_shift <= {tx_shift[6:0], 1'b0};
+                        tx_shift <= {tx_shift[5:0], 1'b0};
                     end
                 end
             end else begin
