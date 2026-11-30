@@ -59,6 +59,10 @@ async def vga_timing_and_pattern(dut):
         cycles = index - current_index
         if cycles:
             await ClockCycles(dut.clk, cycles)
+            # Gate-level cells use unit delays; HSYNC may need several
+            # nanoseconds to propagate from the counter flops.
+            # Sample ~25 ns after the last rising edge, safely before
+            # the next rising edge at 40 ns.
             await FallingEdge(dut.clk)
             await Timer(5, unit="ns")
         current_index = index
@@ -68,7 +72,97 @@ async def vga_timing_and_pattern(dut):
         assert actual == expected, (
             f"At (x={x}, y={y}) expected 0x{expected:02x}, got 0x{actual:02x}"
         )
-        assert int(dut.uio_oe.value) == 0, "SD port must be high-Z for now"
-        assert int(dut.uio_out.value) == 0, "Unused output drivers must be zero"
+        assert int(dut.uio_oe.value) == 0x6B, "SPI IO direction mask is wrong"
+        assert int(dut.uio_out.value) == 0x01, "SPI must be idle (CS high, SCK low)"
 
     dut._log.info("VGA sync edges, active area, test pattern and frame wrap PASS")
+
+
+@cocotb.test()
+async def spi_byte_mode0_full_duplex(dut):
+    """External-pin-only test. Also works against the GL netlist.
+
+    Master sends 0xA5 over MOSI, SPI slave sends 0x3C over MISO.
+    We check eight rising SCK sample edges, CS, done, and RX byte.
+    SPI operates at 6.25 MHz when system clock is 25 MHz.
+    """
+    tx = 0xA5
+    rx = 0x3C
+    DEBUG = 0x80  # uio_in[7] selects RX-byte debug output on VGA pins
+
+    dut.ena.value = 1
+    dut.ui_in.value = tx
+    dut.uio_in.value = DEBUG | (((rx >> 7) & 1) << 2)
+    dut.rst_n.value = 0
+    dut.clk.value = 0
+    cocotb.start_soon(Clock(dut.clk, 40, unit="ns").start())
+
+    await ClockCycles(dut.clk, 5)
+    await FallingEdge(dut.clk)
+    dut.rst_n.value = 1
+    # Allow the reset outputs to settle in RTL and gate-level simulation.
+    await Timer(5, unit="ns")
+    assert int(dut.uio_oe.value) == 0x6B
+    assert (int(dut.uio_out.value) & 1) == 1, "CS must be high at idle"
+
+    # uio_in[4] is a 1-cycle start pulse. Keep the first MISO bit stable.
+    dut.uio_in.value = DEBUG | 0x10 | (((rx >> 7) & 1) << 2)
+    await ClockCycles(dut.clk, 1)
+    await FallingEdge(dut.clk)
+    dut.uio_in.value = DEBUG | (((rx >> 7) & 1) << 2)
+
+    prev_sck = 0
+    sampled = 0
+    fell = 0
+    last_rising_cycle = None
+    saw_done = False
+
+    # At each system clock falling edge, sample 5 ns later.
+    # This is 25 ns after the preceding posedge: avoids the same
+    # gate-level propagation race as our earlier HSYNC test.
+    for cycle in range(90):
+        await FallingEdge(dut.clk)
+        await Timer(5, unit="ns")
+        pins = int(dut.uio_out.value)
+        sck = (pins >> 3) & 1
+        mosi = (pins >> 1) & 1
+        cs_n = pins & 1
+        busy = (pins >> 5) & 1
+        done = (pins >> 6) & 1
+
+        if sck and not prev_sck:
+            if last_rising_cycle is not None:
+                assert cycle - last_rising_cycle == 4, (
+                    "SCK period must be four 25 MHz clocks (6.25 MHz)"
+                )
+            last_rising_cycle = cycle
+            assert busy == 1 and cs_n == 0, "Chip select lost during transfer"
+            assert sampled < 8, "Unexpected extra SCK rising edge"
+            bit = (tx >> (7 - sampled)) & 1
+            assert mosi == bit, (
+                f"MOSI bit {sampled}: expected {bit}, got {mosi}"
+            )
+            sampled += 1
+
+        if not sck and prev_sck:
+            fell += 1
+            # In SPI mode 0 the slave changes MISO after SCK falls,
+            # leaving it stable before the NEXT rising edge.
+            if sampled < 8:
+                next_miso = (rx >> (7 - sampled)) & 1
+                dut.uio_in.value = DEBUG | (next_miso << 2)
+
+        prev_sck = sck
+        if done:
+            assert sampled == 8 and fell == 8, (
+                f"Only {sampled} rising / {fell} falling edges"
+            )
+            assert busy == 0 and cs_n == 1 and sck == 0
+            # Debug mode puts RX data on the eight uo_out pins.
+            got = int(dut.uo_out.value)
+            assert got == rx, f"RX expected 0x{rx:02x}, got 0x{got:02x}"
+            saw_done = True
+            break
+
+    assert saw_done, "SPI engine never generated done"
+    dut._log.info("SPI mode-0 byte exchange: MOSI A5 / MISO 3C PASS")
